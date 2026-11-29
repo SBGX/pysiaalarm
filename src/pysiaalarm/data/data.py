@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from functools import cache
 
-import pkg_resources
-import asyncio
+from importlib.resources import files
 
 FILE_SIA_CODES = "sia_codes.json"
 FILE_XDATA = "xdata.json"
@@ -36,27 +36,30 @@ class SIAXData:
 
 def _load_data(file: str) -> dict:
     """Load the one of the data json files."""
-    stream = pkg_resources.resource_stream(__name__, file)
-    return json.load(stream)
+    with files(__package__).joinpath(file).open("rb") as stream:
+        return json.load(stream)
 
-async def _load_file(file:str) -> dict:
-    loop = asyncio.get_running_loop()
-    result = await loop.run_in_executor(None, _load_data, file)
-    return result
-
+@cache
 def _load_sia_codes() -> dict[str, SIACode]:
     """Alias for loading sia codes file."""
-    task = asyncio.create_task(_load_file(FILE_SIA_CODES))
-    asyncio.get_running_loop().run_until_complete(task)
-    data = task.result()
+    data = _load_data(FILE_SIA_CODES)
     return {key: SIACode(**value) for (key, value) in data.items()}
 
+@cache
 def _load_xdata() -> dict[str, SIAXData]:
     """Alias for loading xdata file."""
     data = _load_data(FILE_XDATA)
     return {key: SIAXData(**value) for (key, value) in data.items()}
 
 
+@cache
 def _load_adm_mapping() -> dict[str, dict[str, str]]:
     """Alias for loading adm mapping file."""
     return _load_data(FILE_ADM_MAPPING)
+
+
+# Load the data files once at import time (HA imports integrations in an
+# executor thread), so no file I/O happens later inside the event loop.
+_load_sia_codes()
+_load_xdata()
+_load_adm_mapping()
